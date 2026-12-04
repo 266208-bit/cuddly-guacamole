@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>전쟁 아레나 - 실시간 랭킹</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101923;color:#fff;font-family:system-ui,sans-serif}
+header{height:58px;background:#1b2a38;display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+h1{font-size:18px;color:#ffd166;margin:0}.layout{display:grid;grid-template-columns:1fr 245px;gap:10px;padding:10px;max-width:1500px;margin:auto}
+#arena{width:100%;height:calc(100dvh - 82px);min-height:400px;background:#66764e;border:2px solid #455766;border-radius:8px;touch-action:none}
+aside{background:#1b2a38;border-radius:8px;padding:12px;height:calc(100dvh - 82px);overflow:auto}
+aside h2{font-size:16px;margin:2px 0 10px;color:#ffd166}#rank{font-size:13px;line-height:1.9} .row{display:flex;justify-content:space-between;border-bottom:1px solid #344657;padding:4px 0;gap:6px}
+#status{font-size:12px;color:#a9c4d1;margin:8px 0}#login{position:fixed;inset:0;background:#07111ddd;display:grid;place-items:center;z-index:5}
+.card{background:#1b2a38;padding:24px;border:1px solid #506477;border-radius:14px;width:min(90vw,340px);text-align:center}
+input{width:100%;padding:12px;border-radius:8px;border:1px solid #71808c;background:#0e1923;color:white;font-size:16px;margin:10px 0}
+button{padding:12px;border:0;border-radius:8px;background:#ffd166;font-weight:bold;font-size:16px;width:100%}
+#touch{display:none;position:fixed;bottom:12px;left:12px;right:12px;justify-content:space-between;pointer-events:none}
+.pad{display:grid;grid-template-columns:42px 42px 42px;gap:4px;pointer-events:auto}.pad button,#shoot{background:#203449dd;color:white;border:1px solid #8295a4;width:42px;padding:0;height:42px}
+#shoot{width:74px;height:74px;border-radius:50%;background:#a23d36dd;pointer-events:auto}
+@media(max-width:760px){.layout{grid-template-columns:1fr;padding:6px}aside{height:135px;order:2}#arena{height:calc(100dvh - 225px);min-height:260px}#touch{display:flex}header{height:50px}h1{font-size:16px}}
+</style></head><body>
+<header><h1>⚔️ 전쟁 아레나</h1><div id="me">접속 대기 중</div></header>
+<div class="layout"><canvas id="arena"></canvas><aside><h2>🏆 전체 랭킹 TOP 50</h2><div id="rank">서버 연결 후 표시됩니다.</div><div id="status">실시간 멀티플레이</div><p style="font-size:12px;color:#aab8c2">이동: WASD / 방향키<br>조준: 마우스 또는 터치<br>발사: 클릭 / 스페이스</p></aside></div>
+<div id="touch"><div class="pad">
+<button data-k="up" style="grid-column:2">▲</button><button data-k="left">◀</button><button data-k="down">▼</button><button data-k="right">▶</button></div><button id="shoot">발사</button></div>
+<div id="login"><div class="card"><h2>전장 아레나 입장</h2><p>닉네임을 정하고 다른 플레이어와 대전하세요.</p><input id="nickname" maxlength="12" placeholder="닉네임 (최대 12자)"><button id="join">게임 입장</button><p id="err" style="color:#ff9c8e;font-size:13px"></p></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');
+let ws=null,myId=null,players=[],shots=[],arena={width:1600,height:1000},keys={},angle=0,mouse={x:0,y:0},shooting=false;
+function resize(){let d=devicePixelRatio||1;canvas.width=canvas.clientWidth*d;canvas.height=canvas.clientHeight*d;ctx.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',resize);resize();
+function connect(){
+ const proto=location.protocol==='https:'?'wss':'ws';
+ ws=new WebSocket(`${proto}://${location.host}`);
+ ws.onopen=()=>ws.send(JSON.stringify({type:'join',name:document.getElementById('nickname').value}));
+ ws.onmessage=e=>{let m=JSON.parse(e.data);
+  if(m.type==='error'){document.getElementById('err').textContent=m.message;ws.close();return}
+  if(m.type==='welcome'){myId=m.id;document.getElementById('login').style.display='none';document.getElementById('me').textContent='전투 참가 중';}
+  if(m.type==='state'){players=m.players;shots=m.shots;arena=m.arena}
+  if(m.type==='leaderboard')renderRanks(m.rows);
+ };
+ ws.onclose=()=>{if(myId!==null){document.getElementById('status').textContent='서버 연결이 끊겼습니다. 새로고침해 주세요.'}};
+}
+document.getElementById('join').onclick=()=>{if(!document.getElementById('nickname').value.trim()){document.getElementById('err').textContent='닉네임을 입력하세요.';return}connect()};
+document.getElementById('nickname').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('join').click()});
+function renderRanks(rows){document.getElementById('rank').innerHTML=rows.length?rows.map(r=>`<div class="row"><span>${r.rank}. ${escapeHtml(r.name)}</span><span>${r.points}점</span></div>`).join(''):'아직 랭킹 기록이 없습니다.'}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function sendInput(){if(!ws||ws.readyState!==1||!myId)return;ws.send(JSON.stringify({type:'input',up:keys.w||keys.ArrowUp||keys.up,down:keys.s||keys.ArrowDown||keys.down,left:keys.a||keys.ArrowLeft||keys.left,right:keys.d||keys.ArrowRight||keys.right,angle}))}
+setInterval(sendInput,50);
+function fire(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'shoot'}))}
+addEventListener('keydown',e=>{keys[e.key]=true;keys[e.key.toLowerCase()]=true;if(e.code==='Space'){e.preventDefault();fire()}});
+addEventListener('keyup',e=>{keys[e.key]=false;keys[e.key.toLowerCase()]=false});
+canvas.addEventListener('pointermove',e=>{const r=canvas.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top;const p=players.find(p=>p.id===myId);if(p){let s=Math.min(canvas.clientWidth/arena.width,canvas.clientHeight/arena.height),ox=(canvas.clientWidth-arena.width*s)/2,oy=(canvas.clientHeight-arena.height*s)/2;angle=Math.atan2((mouse.y-oy)/s-p.y,(mouse.x-ox)/s-p.x)}});
+canvas.addEventListener('pointerdown',fire);
+document.querySelectorAll('[data-k]').forEach(b=>{let k=b.dataset.k;b.onpointerdown=e=>{e.preventDefault();keys[k]=true};['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.getElementById('shoot').onpointerdown=e=>{e.preventDefault();shooting=true;fire()};['pointerup','pointercancel','pointerleave'].forEach(ev=>document.getElementById('shoot').addEventListener(ev,()=>shooting=false));
+setInterval(()=>{if(shooting)fire()},370);
+function tank(p,x,y,s){ctx.save();ctx.translate(x,y);ctx.rotate(p.angle);ctx.fillStyle='#18231c';ctx.fillRect(-18*s,-15*s,36*s,30*s);ctx.fillStyle=p.color;ctx.fillRect(-13*s,-11*s,26*s,22*s);ctx.fillStyle='#283a34';ctx.fillRect(-3*s,-5*s,31*s,10*s);ctx.fillStyle='#e7e1c3';ctx.fillRect(4*s,-2*s,27*s,4*s);ctx.restore();ctx.fillStyle='white';ctx.font=`${12*s}px sans-serif`;ctx.textAlign='center';ctx.fillText(p.name,x,y-25*s);ctx.fillStyle='#222';ctx.fillRect(x-20*s,y-21*s,40*s,4*s);ctx.fillStyle='#65d18b';ctx.fillRect(x-20*s,y-21*s,40*s*Math.max(0,p.hp/100),4*s)}
+function draw(){let w=canvas.clientWidth,h=canvas.clientHeight;ctx.clearRect(0,0,w,h);ctx.fillStyle='#66764e';ctx.fillRect(0,0,w,h);let s=Math.min(w/arena.width,h/arena.height),ox=(w-arena.width*s)/2,oy=(h-arena.height*s)/2;ctx.save();ctx.translate(ox,oy);ctx.scale(s,s);
+ctx.strokeStyle='#7c8a5d';for(let x=0;x<arena.width;x+=50){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,arena.height);ctx.stroke()}for(let y=0;y<arena.height;y+=50){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(arena.width,y);ctx.stroke()}
+for(let b of shots){ctx.fillStyle='#ffe28b';ctx.beginPath();ctx.arc(b.x,b.y,5,0,7);ctx.fill()}
+for(let p of players)tank(p,p.x,p.y,1);
+ctx.restore();let me=players.find(p=>p.id===myId);document.getElementById('status').textContent=me?`체력 ${me.hp} · 처치 ${me.kills} · 점수 ${me.score}`:`현재 접속자 ${players.length}명`}
+function loop(){draw();requestAnimationFrame(loop)}loop();
+})();
+</script></body></html>
